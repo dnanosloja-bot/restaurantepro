@@ -1,0 +1,226 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrderStatus {
+  OPEN
+  PREPARING
+  READY
+  DELIVERED
+  CLOSED
+  CANCELED
+}
+
+enum BillRequestStatus {
+  NONE
+  REQUESTED
+  IN_PROGRESS
+  FINISHED
+}
+
+enum UserRole {
+  ADMIN
+  MANAGER
+  CASHIER
+  KITCHEN
+  WAITER
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  OVERDUE
+  SUSPENDED
+  CANCELED
+}
+
+model Company {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  phone           String?
+  billingEmail    String?
+  document        String?
+  subdomain       String?  @unique
+  logoUrl         String?
+  primaryColor    String   @default("#2d6cdf")
+  accentColor     String   @default("#111827")
+  status          String   @default("ACTIVE")
+  isBlocked       Boolean  @default(false)
+  blockedAt       DateTime?
+  blockedReason   String?
+  isDeleted       Boolean  @default(false)
+  deletedAt       DateTime?
+  address         String?
+  city            String?
+  state           String?
+  zipCode         String?
+  maxTables       Int      @default(50)
+  trialEndsAt     DateTime?
+  lastAccessAt    DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  tables          Table[]
+  categories      Category[]
+  products        Product[]
+  orders          Order[]
+  users           User[]
+  cashClosures    CashClosure[]
+  subscriptions   Subscription[]
+  auditLogs       AuditLog[]
+  asaasCustomerId String?  @unique
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  password     String
+  role         UserRole @default(MANAGER)
+  active       Boolean  @default(true)
+  companyId    String
+  lastAccessAt DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  cashClosures CashClosure[] @relation("CashClosedBy")
+}
+
+model Table {
+  id           String   @id @default(cuid())
+  number       Int
+  name         String
+  qrToken      String   @unique
+  active       Boolean  @default(true)
+  companyId    String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  orders       Order[]
+  billRequest  BillRequest?
+  cashClosures CashClosure[]
+
+  @@unique([companyId, number])
+}
+
+model Category {
+  id        String   @id @default(cuid())
+  name      String
+  sector    String   @default("COZINHA")
+  sortOrder Int      @default(0)
+  active    Boolean  @default(true)
+  companyId String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  products  Product[]
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  price       Decimal  @db.Decimal(10, 2)
+  imageUrl    String?
+  active      Boolean  @default(true)
+  companyId   String
+  categoryId  String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  orderItems  OrderItem[]
+}
+
+model Order {
+  id           String      @id @default(cuid())
+  companyId    String
+  tableId      String
+  customerName String?
+  notes        String?
+  status       OrderStatus @default(OPEN)
+  subtotal     Decimal     @default(0) @db.Decimal(10, 2)
+  serviceFee   Decimal     @default(0) @db.Decimal(10, 2)
+  total        Decimal     @default(0) @db.Decimal(10, 2)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  company      Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  table        Table       @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  items        OrderItem[]
+}
+
+model OrderItem {
+  id         String   @id @default(cuid())
+  orderId    String
+  productId  String
+  quantity   Int      @default(1)
+  unitPrice  Decimal  @db.Decimal(10, 2)
+  totalPrice Decimal  @db.Decimal(10, 2)
+  notes      String?
+  createdAt  DateTime @default(now())
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+}
+
+model BillRequest {
+  id          String            @id @default(cuid())
+  tableId     String            @unique
+  status      BillRequestStatus @default(NONE)
+  requestedAt DateTime?
+  updatedAt   DateTime          @updatedAt
+  table       Table             @relation(fields: [tableId], references: [id], onDelete: Cascade)
+}
+
+model CashClosure {
+  id             String   @id @default(cuid())
+  companyId      String
+  tableId        String
+  closedByUserId String?
+  paymentMethod  String
+  subtotal       Decimal  @db.Decimal(10, 2)
+  serviceFee     Decimal  @db.Decimal(10, 2)
+  totalPaid      Decimal  @db.Decimal(10, 2)
+  receivedAmount Decimal  @db.Decimal(10, 2)
+  changeAmount   Decimal  @db.Decimal(10, 2)
+  createdAt      DateTime @default(now())
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  table          Table    @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  closedBy       User?    @relation("CashClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+}
+
+model Subscription {
+  id                  String             @id @default(cuid())
+  companyId           String
+  planName            String             @default("Pro")
+  monthlyFee          Decimal            @db.Decimal(10, 2)
+  status              SubscriptionStatus @default(ACTIVE)
+  dueDate             DateTime
+  startedAt           DateTime           @default(now())
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  asaasSubscriptionId String?            @unique
+  billingType         String?
+  checkoutUrl         String?
+  lastPaymentId       String?
+  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, status])
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  companyId   String?
+  userId      String?
+  action      String
+  entityType  String
+  entityId    String?
+  description String?
+  metadata    Json?
+  createdAt   DateTime @default(now())
+  company     Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+}
